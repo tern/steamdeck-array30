@@ -1,6 +1,6 @@
 # Steam Deck 行列30安裝工具
 
-在 **Steam Deck (SteamOS)**、**Ubuntu Desktop**、**Pop!_OS** 或 **CachyOS / Arch Linux** 上一鍵安裝原生 **fcitx5-array** 行列30輸入法引擎。
+在 **Steam Deck (SteamOS)**、**Ubuntu Desktop**、**Pop!_OS**、**Omarchy** 或 **CachyOS / Arch Linux** 上一鍵安裝原生 **fcitx5-array** 行列30輸入法引擎。
 
 ## 為什麼需要這個？
 
@@ -29,6 +29,7 @@
 | Ubuntu 24.04 Desktop | ✅ 已測試 | **本機 cmake**（可選容器） |
 | Ubuntu 22.04 Desktop | ✅ 已測試 | **本機 cmake**（可選容器） |
 | Pop!_OS 24.04 | ✅ 支援（Ubuntu noble 路徑） | **本機 cmake**（可選容器） |
+| Omarchy 4 | ✅ 實機驗證 | 本機 makepkg（使用內建 fcitx5 user service） |
 | 其他 Debian-based | ⚠️ 實驗性 | **本機 cmake**（可選容器） |
 | CachyOS | ✅ 已測試 | 本機 makepkg（無需容器） |
 | Arch Linux | ✅ 支援 | 本機 makepkg（無需容器） |
@@ -60,7 +61,7 @@ chmod +x array30-setup.sh
 
 | 系統 | 編譯方式 | 是否拉 Arch 映像 | 自動安裝的必要套件（若缺少） |
 |------|----------|:----------------:|------------------------------|
-| **CachyOS / Arch** | 本機 `makepkg` | **否** | fcitx5、base-devel、git、cmake… |
+| **Omarchy / CachyOS / Arch** | 本機 `makepkg` | **否** | fcitx5、base-devel、git、cmake… |
 | **Ubuntu / Pop!_OS / Debian**（native fcitx5） | 本機 **cmake** | **否** | fcitx5、cmake、libfcitx5*-dev、libfmt-dev… |
 | **SteamOS** | Arch 容器 | **是** | 檢查 fcitx5 / Podman（不擅自 pacman 裝 fcitx5） |
 | **Flatpak fcitx5**（任何主機） | Arch 容器 | **是** | 容器工具（ABI 在 runtime，必須容器） |
@@ -82,7 +83,7 @@ sudo apt install fcitx5 fcitx5-chinese-addons libfmt9 \
   libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev \
   fcitx5-modules-dev libfmt-dev libsqlite3-dev
 
-# CachyOS / Arch（不需要容器）
+# Omarchy / CachyOS / Arch（不需要容器）
 sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-configtool \
   base-devel git cmake extra-cmake-modules
 ```
@@ -122,7 +123,7 @@ sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-configtool \
 - sudo 權限
 - 網路連線
 
-### CachyOS / Arch Linux
+### Omarchy / CachyOS / Arch Linux
 
 - `fcitx5` 已安裝（`sudo pacman -S fcitx5 fcitx5-chinese-addons`）
 - `base-devel`、`git`、`cmake`、`extra-cmake-modules`（AUR 編譯標準工具）
@@ -130,16 +131,23 @@ sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-configtool \
 - 網路連線（下載 AUR 來源碼、字根表）
 - 不需要 Podman/Docker
 
+Omarchy 4 已內建 `omarchy-fcitx5.service`。安裝器會沿用這個 user service，避免額外的 XDG autostart 與它同時啟動 fcitx5、爭搶 D-Bus。安裝完成後可用以下指令確認：
+
+```bash
+systemctl --user status omarchy-fcitx5.service --no-pager
+fcitx5-remote -n
+```
+
 ## 安裝流程說明
 
 `install` 指令自動完成以下步驟：
 
-1. **偵測平台** — 自動識別 SteamOS / Ubuntu / Debian / CachyOS / Arch，顯示安裝計畫
+1. **偵測平台** — 自動識別 SteamOS / Ubuntu / Debian / Omarchy / CachyOS / Arch，顯示安裝計畫
 2. **安裝缺少的必要套件** — 依平台補 fcitx5、編譯工具或容器 runtime
 3. **盤點 host 版本** — 記錄 `fcitx5` 和 `fmt` 的精確版本
 4. **編譯** —
    - **Ubuntu / Pop!_OS / Debian**：本機 `cmake` 對 host 的 fcitx5-dev / libfmt-dev 編譯（**不拉 Arch 映像**）
-   - **CachyOS / Arch**：本機 `makepkg`
+   - **Omarchy / CachyOS / Arch**：本機 `makepkg`
    - **SteamOS / Flatpak**：啟動 `archlinux:latest` 容器，降級 `fcitx5`/`fmt` 匹配 host ABI 後 `makepkg`
 5. **ABI 驗證** — 自動檢查產出的 `.so` 不會引用 host 沒有的 symbol
 6. **安裝** —
@@ -154,7 +162,7 @@ sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-configtool \
 
 - **Ubuntu / Pop（native fcitx5）**：直接用系統 `-dev` 套件本機 cmake，ABI 天然相符，**不需要容器**。
 - **SteamOS / Flatpak**：host 的 fcitx5/fmt 與「隨手編出的二進位」容易 ABI 不合（例如 `StandardPath` vs `StandardPaths`、`fmt::v11` vs `v12`）。腳本在 Arch 容器內把依賴降到與 host 一致再編譯。
-- **CachyOS / Arch**：本機 `makepkg` 即可。
+- **Omarchy / CachyOS / Arch**：本機 `makepkg` 即可；Omarchy 會沿用系統內建的 fcitx5 user service。
 
 若 Ubuntu/Pop 本機 cmake 失敗，可強制容器：`ARRAY30_FORCE_CONTAINER=1 ./array30-setup.sh install`。
 
@@ -198,7 +206,7 @@ Ubuntu apt 升級後若 `fcitx5` 版本變動，同樣重新執行 install 即�
 ./array30-setup.sh install
 ```
 
-### CachyOS / Arch Linux
+### Omarchy / CachyOS / Arch Linux
 
 `pacman -Syu` 升級後若 `fcitx5` 或 `fmt` 版本變動，重新本機編譯即可：
 

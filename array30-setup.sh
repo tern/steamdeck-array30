@@ -7,7 +7,7 @@
 #   - SteamOS (Steam Deck Desktop Mode)
 #   - Ubuntu 24.04 / 22.04 Desktop
 #   - Pop!_OS 24.04（Ubuntu noble 系，走 Ubuntu 安裝路徑）
-#   - CachyOS / Arch Linux（本機編譯，無需容器）
+#   - Omarchy / CachyOS / Arch Linux（本機編譯，無需容器）
 #
 # 透過容器（Podman 或 Docker）編譯 fcitx5-array（SteamOS/Ubuntu），
 # 或直接在 Arch-based 系統上本機 makepkg 編譯，
@@ -36,7 +36,7 @@
 set -euo pipefail
 
 # ── 常數 ────────────────────────────────────────────────────────────────────
-SCRIPT_VERSION="1.7.0"
+SCRIPT_VERSION="1.8.0"
 CONTAINER_NAME="array30-builder"
 CONTAINER_IMAGE="docker.io/library/archlinux:latest"
 ARCHIVE_BASE="https://archive.archlinux.org/packages"
@@ -414,13 +414,21 @@ _os_release_id() {
     grep -oP '^ID=\K.*' /etc/os-release 2>/dev/null | tr -d '"' || echo ""
 }
 
+is_omarchy() {
+    [[ "$(_os_release_id)" == "omarchy" ]]
+}
+
 check_platform() {
     case "$OS_TYPE" in
         steamos)
             ok "偵測到 SteamOS (Steam Deck)"
             ;;
         arch)
-            ok "偵測到 Arch-based 系統 (CachyOS/Arch Linux)"
+            if is_omarchy; then
+                ok "偵測到 Omarchy（Arch 相容路徑）"
+            else
+                ok "偵測到 Arch-based 系統 (CachyOS/Arch Linux)"
+            fi
             ;;
         ubuntu)
             if [[ "$(_os_release_id)" == "pop" ]]; then
@@ -480,7 +488,13 @@ show_install_plan() {
     mode=$(get_build_mode)
     case "$OS_TYPE" in
         steamos) os_label="SteamOS${STEAMOS_VERSION:+ $STEAMOS_VERSION} (Steam Deck)" ;;
-        arch)    os_label="Arch-based (CachyOS/Arch Linux)" ;;
+        arch)
+            if is_omarchy; then
+                os_label="Omarchy（Arch 相容路徑）"
+            else
+                os_label="Arch-based (CachyOS/Arch Linux)"
+            fi
+            ;;
         ubuntu)
             if [[ "$(_os_release_id)" == "pop" ]]; then
                 os_label="Pop!_OS（Ubuntu 相容路徑）"
@@ -2229,6 +2243,11 @@ _has_chewing_installed() {
 
 # 停止 fcitx5（結束時會回寫 profile，改 profile 前必須先停）
 _stop_fcitx5() {
+    # Omarchy service 設為 Restart=always；先停 unit，否則 pkill 後會立刻重生並回寫 profile。
+    if is_omarchy && [[ "$FCITX5_INSTALL_TYPE" == "native" ]] && \
+       systemctl --user cat omarchy-fcitx5.service &>/dev/null; then
+        systemctl --user stop omarchy-fcitx5.service 2>/dev/null || true
+    fi
     # -x：只殺同名程序；先 TERM 再 KILL，避免殘留程序回寫舊 profile
     pkill -x fcitx5 2>/dev/null || true
     pkill -x fcitx5-bin 2>/dev/null || true
@@ -2406,6 +2425,24 @@ PROFEOF
 setup_autostart() {
     step "設定開機自動啟動"
 
+    # Omarchy 4 由 graphical-session.target 下的 user service 管理 fcitx5。
+    # 再建立 XDG autostart 會產生第二個 fcitx5，導致 service 無限重啟爭搶 D-Bus。
+    if is_omarchy && [[ "$FCITX5_INSTALL_TYPE" == "native" ]] && \
+       systemctl --user cat omarchy-fcitx5.service &>/dev/null; then
+        _stop_fcitx5
+        if [[ -f "$FCITX5_AUTOSTART" ]]; then
+            if grep -q '^Hidden=' "$FCITX5_AUTOSTART"; then
+                sed -i 's/^Hidden=.*/Hidden=true/' "$FCITX5_AUTOSTART"
+            else
+                echo 'Hidden=true' >> "$FCITX5_AUTOSTART"
+            fi
+            ok "已停用舊的 XDG autostart，避免重複啟動"
+        fi
+        systemctl --user enable --now omarchy-fcitx5.service
+        ok "已使用 Omarchy 的 omarchy-fcitx5.service（不建立重複 autostart）"
+        return
+    fi
+
     # 建立 wrapper 腳本：啟動 fcitx5 後等待 array addon 載入再切換
     mkdir -p "$(dirname "$FCITX5_WRAPPER")"
     if [[ "$FCITX5_INSTALL_TYPE" == "flatpak" ]]; then
@@ -2471,7 +2508,10 @@ restart_fcitx5() {
     step "重啟 fcitx5"
     # 用 _stop_fcitx5 徹底停止，避免殘留行程在我們改完 profile 後又回寫舊設定
     _stop_fcitx5
-    if [[ "$FCITX5_INSTALL_TYPE" == "flatpak" ]]; then
+    if is_omarchy && [[ "$FCITX5_INSTALL_TYPE" == "native" ]] && \
+       systemctl --user cat omarchy-fcitx5.service &>/dev/null; then
+        systemctl --user restart omarchy-fcitx5.service
+    elif [[ "$FCITX5_INSTALL_TYPE" == "flatpak" ]]; then
         flatpak run --command="$_FP_WRAPPER" org.fcitx.Fcitx5 -rd &>/dev/null &
     elif [[ -x "$FCITX5_WRAPPER" ]]; then
         bash "$FCITX5_WRAPPER" &>/dev/null &
@@ -2568,14 +2608,14 @@ verify_array_loaded_quiet() {
 show_help() {
     cat << EOF
 行列30輸入法安裝工具 (fcitx5-array)
-支援平台: SteamOS (Steam Deck) / Ubuntu 24.04 / 22.04 / Pop!_OS 24.04 / CachyOS / Arch
+支援平台: SteamOS (Steam Deck) / Ubuntu 24.04 / 22.04 / Pop!_OS 24.04 / Omarchy / CachyOS / Arch
 
 用法: ./array30-setup.sh <command>
 
 Commands:
   install             首次安裝或重建 fcitx5-array
                       先判斷系統 → 安裝缺少的必要套件 → 依平台編譯：
-                        · Arch/CachyOS：本機 makepkg
+                        · Omarchy/Arch/CachyOS：本機 makepkg
                         · Ubuntu/Pop/Debian：本機 cmake（不拉 Arch 映像）
                         · SteamOS / Flatpak：Arch 容器編譯
                       強制容器：ARRAY30_FORCE_CONTAINER=1 ./array30-setup.sh install

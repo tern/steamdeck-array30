@@ -8,7 +8,7 @@
 #
 # 本腳本只讀取系統狀態，不做任何修改。
 
-REPORT="$HOME/array30-wayland-report.txt"
+REPORT="${ARRAY30_REPORT:-$HOME/array30-wayland-report.txt}"
 
 # 顏色（報告檔不含色碼）
 GREEN='\033[0;32m'
@@ -32,6 +32,7 @@ FCITX5_RUNNING=0
 CURRENT_IM=""
 ARRAY_LOADED=0
 SESSION_TYPE="${XDG_SESSION_TYPE:-unknown}"
+CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-unknown}"
 VK_SET_TO_FCITX=0
 ENV_GTK="${GTK_IM_MODULE:-}"
 ENV_QT="${QT_IM_MODULE:-}"
@@ -56,7 +57,7 @@ else
     warn "找不到 /etc/os-release"
 fi
 info "Session 類型: $SESSION_TYPE"
-info "桌面環境: ${XDG_CURRENT_DESKTOP:-unknown}"
+info "桌面環境: $CURRENT_DESKTOP"
 if [[ "$SESSION_TYPE" == "wayland" ]]; then
     ok "目前是 Wayland session"
 elif [[ "$SESSION_TYPE" == "x11" ]]; then
@@ -178,11 +179,22 @@ for f in /etc/environment "$HOME/.pam_environment" "$HOME/.xprofile" \
 done
 [[ "$found_src" == "0" ]] && info "  （常見設定檔中都沒找到 — 可能由桌面整合元件自動設定）"
 
-# ── 5. Plasma Wayland 虛擬鍵盤設定 ────────────────────────────────────────
-section "5. Plasma 虛擬鍵盤（Wayland 輸入法通道）"
+# ── 5. 桌面環境 Wayland 輸入法通道 ────────────────────────────────────────
+section "5. 桌面環境 Wayland 輸入法通道"
 KREAD=""
-command -v kreadconfig6 &>/dev/null && KREAD="kreadconfig6"
-[[ -z "$KREAD" ]] && command -v kreadconfig5 &>/dev/null && KREAD="kreadconfig5"
+if [[ "${CURRENT_DESKTOP,,}" == *hyprland* ]]; then
+    if systemctl --user is-active --quiet omarchy-fcitx5.service 2>/dev/null; then
+        ok "Omarchy fcitx5 user service 正在執行"
+    elif systemctl --user cat omarchy-fcitx5.service &>/dev/null; then
+        bad "Omarchy fcitx5 user service 未正常執行"
+        info "  修正: systemctl --user restart omarchy-fcitx5.service"
+    else
+        info "Hyprland 不使用 Plasma/KWin 虛擬鍵盤設定，略過該項檢查"
+    fi
+else
+    command -v kreadconfig6 &>/dev/null && KREAD="kreadconfig6"
+    [[ -z "$KREAD" ]] && command -v kreadconfig5 &>/dev/null && KREAD="kreadconfig5"
+fi
 if [[ -n "$KREAD" ]]; then
     vk=$($KREAD --file kwinrc --group Wayland --key InputMethod 2>/dev/null)
     info "kwinrc [Wayland] InputMethod = ${vk:-（未設定）}"
@@ -193,7 +205,7 @@ if [[ -n "$KREAD" ]]; then
         warn "Plasma 虛擬鍵盤未設為 Fcitx 5 — Wayland 原生應用可能收不到輸入法"
         info "  修正: 系統設定 → 鍵盤 → 虛擬鍵盤 → 選 Fcitx 5"
     fi
-else
+elif [[ "${CURRENT_DESKTOP,,}" != *hyprland* ]]; then
     warn "找不到 kreadconfig5/6，無法讀取 kwinrc（手動檢查: 系統設定 → 鍵盤 → 虛擬鍵盤）"
 fi
 
@@ -238,7 +250,7 @@ elif [[ "$PROFILE_HAS_ARRAY" == "0" ]]; then
     info "    curl -fsSL https://raw.githubusercontent.com/tern/steamdeck-array30/main/fix-profile.sh | bash"
 elif [[ "$CURRENT_IM" != "array" ]]; then
     warn "清單中有 array，但目前停在 $CURRENT_IM → 點一下輸入框後按 Ctrl+Space 切換，再測打字"
-elif [[ "$SESSION_TYPE" == "wayland" && "$VK_SET_TO_FCITX" == "0" ]]; then
+elif [[ "$SESSION_TYPE" == "wayland" && "${CURRENT_DESKTOP,,}" != *hyprland* && "$VK_SET_TO_FCITX" == "0" ]]; then
     bad "最可能原因: Plasma 虛擬鍵盤未設為 Fcitx 5"
     info "  → 系統設定 → 鍵盤 → 虛擬鍵盤 → 選 Fcitx 5 → 套用，然後用 Kate 測試"
 else
