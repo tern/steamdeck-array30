@@ -57,6 +57,8 @@ chmod +x array30-setup.sh
 # 按 Ctrl+Space 切換輸入法
 ```
 
+自 `v1.8.1` 起，未指定子指令時會自動執行安裝；原本的 `./array30-setup.sh install` 寫法仍完全相容。如果只是要查看說明，請使用 `./array30-setup.sh --help`。
+
 `install` 一開始會依系統顯示**安裝計畫**，並自動處理缺少的必要套件：
 
 | 系統 | 編譯方式 | 是否拉 Arch 映像 | 自動安裝的必要套件（若缺少） |
