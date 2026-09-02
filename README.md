@@ -50,8 +50,8 @@ git clone https://github.com/tern/steamdeck-array30.git
 cd steamdeck-array30
 chmod +x array30-setup.sh
 
-# 安裝（自動偵測平台 → 裝必要套件 → 本機或容器編譯）
-./array30-setup.sh install
+# 安裝（不加參數即自動執行 install，並偵測平台）
+./array30-setup.sh
 
 # 安裝完成後，重啟 fcitx5 或登出重登
 # 按 Ctrl+Space 切換輸入法
@@ -98,6 +98,7 @@ sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-configtool \
 
 | 指令 | 說明 |
 |------|------|
+| `./array30-setup.sh` | 等同 `install`；自動偵測平台並開始安裝 |
 | `./array30-setup.sh install` | 偵測系統 → 裝必要套件 → 本機 cmake/makepkg 或容器編譯（含新酷音詢問；可選移除 table 版） |
 | `./array30-setup.sh update-table` | 線上更新行列30字根表（自動抓官方 `v2026` OpenVanilla CIN 重建 `array.db`） |
 | `./array30-setup.sh diagnose` | 診斷安裝狀態（檢查 ABI、檔案、載入、字根表） |

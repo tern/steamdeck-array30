@@ -36,7 +36,7 @@
 set -euo pipefail
 
 # ── 常數 ────────────────────────────────────────────────────────────────────
-SCRIPT_VERSION="1.8.0"
+SCRIPT_VERSION="1.8.1"
 CONTAINER_NAME="array30-builder"
 CONTAINER_IMAGE="docker.io/library/archlinux:latest"
 ARCHIVE_BASE="https://archive.archlinux.org/packages"
@@ -2610,7 +2610,8 @@ show_help() {
 行列30輸入法安裝工具 (fcitx5-array)
 支援平台: SteamOS (Steam Deck) / Ubuntu 24.04 / 22.04 / Pop!_OS 24.04 / Omarchy / CachyOS / Arch
 
-用法: ./array30-setup.sh <command>
+用法: ./array30-setup.sh [command]
+      未指定 command 時自動執行 install
 
 Commands:
   install             首次安裝或重建 fcitx5-array
@@ -2658,7 +2659,7 @@ EOF
 }
 
 main() {
-    local cmd="${1:-help}"
+    local cmd="${1:-install}"
     case "$cmd" in
         install)             do_install ;;
         update-table)        do_update_table ;;
