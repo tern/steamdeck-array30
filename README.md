@@ -29,10 +29,10 @@
 | Ubuntu 24.04 Desktop | ✅ 已測試 | **本機 cmake**（可選容器） |
 | Ubuntu 22.04 Desktop | ✅ 已測試 | **本機 cmake**（可選容器） |
 | Pop!_OS 24.04 | ✅ 支援（Ubuntu noble 路徑） | **本機 cmake**（可選容器） |
-| Omarchy 4 | ✅ 實機驗證 | 本機 makepkg（使用內建 fcitx5 user service） |
+| Omarchy 4（x86_64 / Arch Linux ARM） | ✅ 實機驗證 | 本機 makepkg（使用內建 fcitx5 user service） |
 | 其他 Debian-based | ⚠️ 實驗性 | **本機 cmake**（可選容器） |
 | CachyOS | ✅ 已測試 | 本機 makepkg（無需容器） |
-| Arch Linux | ✅ 支援 | 本機 makepkg（無需容器） |
+| Arch Linux / Arch Linux ARM | ✅ 支援 | 本機 makepkg（無需容器） |
 
 ### SteamOS 版本套件對照
 
@@ -134,11 +134,12 @@ sudo pacman -S --needed fcitx5 fcitx5-chinese-addons fcitx5-configtool \
 - 網路連線（下載 AUR 來源碼、字根表）
 - 不需要 Podman/Docker
 
-Omarchy 4 已內建 `omarchy-fcitx5.service`。安裝器會沿用這個 user service，避免額外的 XDG autostart 與它同時啟動 fcitx5、爭搶 D-Bus。安裝完成後可用以下指令確認：
+Omarchy 4（含 Arch Linux ARM / Apple Silicon，`ID=archarm` 亦會透過 `/usr/share/omarchy` 自動識別）已內建 `omarchy-fcitx5.service`。安裝器會沿用這個 user service，避免額外的 XDG autostart 與它同時啟動 fcitx5、爭搶 D-Bus。安裝完成後可用以下指令確認（Wayland 下焦點不在輸入框時 `fcitx5-remote -n` 可能回空字串，建議一併檢查 service journal 或執行 `diagnose`）：
 
 ```bash
 systemctl --user status omarchy-fcitx5.service --no-pager
-fcitx5-remote -n
+journalctl --user -u omarchy-fcitx5.service -n 20 --no-pager | grep -E 'Loaded addon array|found array\.db'
+./array30-setup.sh diagnose
 ```
 
 ## 安裝流程說明
@@ -154,7 +155,7 @@ fcitx5-remote -n
    - **SteamOS / Flatpak**：啟動 `archlinux:latest` 容器，降級 `fcitx5`/`fmt` 匹配 host ABI 後 `makepkg`
 5. **ABI 驗證** — 自動檢查產出的 `.so` 不會引用 host 沒有的 symbol
 6. **安裝** —
-   - SteamOS / Arch：`pacman -U` 安裝 `.pkg.tar.zst`
+   - SteamOS / Arch / Arch Linux ARM：`pacman -U` 安裝 `makepkg` 產出的 `.pkg.tar.*`（依 `/etc/makepkg.conf` 的 `PKGEXT`，如 `.pkg.tar.zst` 或 `.pkg.tar.xz`）
    - Ubuntu/Pop：`cmake --install` 到系統路徑，並建立 `libarray.so` symlink
 7. **設定 Profile** — 自動將原生 `array` 加入 fcitx5 輸入法列表
 8. **驗證** — 重啟 fcitx5 並確認 addon 載入成功
