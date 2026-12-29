@@ -36,7 +36,7 @@
 set -euo pipefail
 
 # ── 常數 ────────────────────────────────────────────────────────────────────
-SCRIPT_VERSION="1.8.1"
+SCRIPT_VERSION="1.8.2"
 CONTAINER_NAME="array30-builder"
 CONTAINER_IMAGE="docker.io/library/archlinux:latest"
 ARCHIVE_BASE="https://archive.archlinux.org/packages"
@@ -76,6 +76,7 @@ detect_os() {
         id_like=$(grep -oP '^ID_LIKE=\K.*' /etc/os-release 2>/dev/null | tr -d '"' || true)
         case "$id" in
             steamos) echo "steamos" ;;
+            arch|archarm|cachyos|omarchy) echo "arch" ;;
             # Pop!_OS is Ubuntu-based (noble etc.); use the ubuntu install path
             ubuntu|pop) echo "ubuntu" ;;
             debian)  echo "debian" ;;
@@ -277,6 +278,9 @@ if not isinstance(phrase_items, list):
 main_candidates = []
 simple_candidates = []
 phrase_candidates = []
+has_canonical_main = False
+has_canonical_simple = False
+has_canonical_phrase = False
 
 versioned_main = re.compile(r"^array30-OpenVanilla-big-v(\d{4})-(\d+)\.(\d+)-(\d{8})\.cin$")
 dated_simple = re.compile(r"^array-shortcode-(\d{8})\.cin$")
@@ -286,6 +290,12 @@ for item in items:
     if item.get("type") != "file":
         continue
     name = item["name"]
+    if name == "array30-OpenVanilla-big.cin":
+        has_canonical_main = True
+        continue
+    if name == "array-shortcode.cin":
+        has_canonical_simple = True
+        continue
     main_match = versioned_main.match(name)
     if main_match:
         year, major, minor, stamp = main_match.groups()
@@ -300,26 +310,39 @@ for item in phrase_items:
     if item.get("type") != "file":
         continue
     name = item["name"]
+    if name == "array30-phrase.txt":
+        has_canonical_phrase = True
+        continue
     phrase_match = dated_phrase.match(name)
     if phrase_match:
         phrase_candidates.append((int(phrase_match.group(1)), name))
-
-if not main_candidates:
-    raise SystemExit("no versioned array30 main CIN file found")
-if not simple_candidates:
-    raise SystemExit("no shortcode CIN file found")
 
 main_candidates.sort(reverse=True)
 simple_candidates.sort(reverse=True)
 phrase_candidates.sort(reverse=True)
 
-main_name = main_candidates[0][1]
-simple_name = simple_candidates[0][1]
+if has_canonical_main:
+    main_name = "array30-OpenVanilla-big.cin"
+elif main_candidates:
+    main_name = main_candidates[0][1]
+else:
+    raise SystemExit("no array30 main CIN file found")
+
+if has_canonical_simple:
+    simple_name = "array-shortcode.cin"
+elif simple_candidates:
+    simple_name = simple_candidates[0][1]
+else:
+    raise SystemExit("no shortcode CIN file found")
 
 main_url = f"{raw_base}/{ref}/OpenVanilla/{main_name}"
 simple_url = f"{raw_base}/{ref}/OpenVanilla/{simple_name}"
 
-if phrase_candidates:
+if has_canonical_phrase:
+    phrase_name = "array30-phrase.txt"
+    phrase_rel = f"{phrase_dir}/{phrase_name}"
+    phrase_url = f"{raw_base}/{ref}/{phrase_rel}"
+elif phrase_candidates:
     phrase_name = phrase_candidates[0][1]
     phrase_rel = f"{phrase_dir}/{phrase_name}"
     phrase_url = f"{raw_base}/{ref}/{phrase_rel}"
@@ -415,7 +438,9 @@ _os_release_id() {
 }
 
 is_omarchy() {
-    [[ "$(_os_release_id)" == "omarchy" ]]
+    [[ "$(_os_release_id)" == "omarchy" ]] || \
+    [[ -d /usr/share/omarchy ]] || \
+    command -v omarchy &>/dev/null
 }
 
 check_platform() {
@@ -1469,12 +1494,21 @@ PYEOF
 
         local pkg_file
         if [[ "$_mode" == "native-makepkg" ]]; then
-            pkg_file=$(ls "$_native_build_dir/fcitx5-array/"fcitx5-array-*-any.pkg.tar.zst 2>/dev/null | grep -v debug | head -1)
+            # 依 /etc/makepkg.conf 的 PKGEXT/PKGDEST 找產物（Arch Linux ARM 預設 .pkg.tar.xz，非 .pkg.tar.zst）
+            pkg_file=$(
+                cd "$_native_build_dir/fcitx5-array" && \
+                makepkg --packagelist 2>/dev/null | grep -v -- '-debug-' | while IFS= read -r p; do
+                    [[ -f "$p" ]] && { echo "$p"; break; }
+                done
+            )
+            if [[ -z "$pkg_file" ]]; then
+                pkg_file=$(find "$_native_build_dir/fcitx5-array" -maxdepth 1 -type f -name 'fcitx5-array-*.pkg.tar.*' ! -name '*-debug-*' ! -name '*.sig' 2>/dev/null | head -1)
+            fi
         else
-            pkg_file=$(container_exec "ls /tmp/fcitx5-array/fcitx5-array-*-any.pkg.tar.zst 2>/dev/null | grep -v debug | head -1")
+            pkg_file=$(container_exec "ls /tmp/fcitx5-array/fcitx5-array-*-any.pkg.tar.* 2>/dev/null | grep -v -E '(debug|\.sig$)' | head -1")
         fi
         if [[ -z "$pkg_file" ]]; then
-            err "找不到編譯產出的 .pkg.tar.zst 檔案"
+            err "找不到編譯產出的 .pkg.tar.* 檔案"
             exit 1
         fi
 
@@ -1787,7 +1821,7 @@ def update_phrase_table(db_path, phrase_file):
     with open(phrase_file, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
-            if not line or line.startswith("|"):
+            if not line or line.startswith("|") or line.startswith("#"):
                 continue
             parts = line.split("\t")
             if len(parts) >= 2:
@@ -2042,7 +2076,12 @@ do_diagnose() {
     else
         echo -e "  ${RED}FAIL${NC}  array addon 載入失敗"
         echo "  最近的錯誤訊息:"
-        grep -i "array\|Error\|Failed" /tmp/fcitx5-array-diag.log 2>/dev/null | grep -v wayland | sed 's/^/    /' | head -5
+        local diag_err
+        diag_err=$(grep -i "array\|Error\|Failed" /tmp/fcitx5-array-diag.log 2>/dev/null | grep -v wayland | head -5 || true)
+        if [[ -z "$diag_err" ]]; then
+            diag_err=$(_omarchy_service_journal 2>/dev/null | grep -i "array\|Error\|Failed" | grep -v wayland | head -5 || true)
+        fi
+        [[ -n "$diag_err" ]] && echo "$diag_err" | sed 's/^/    /'
     fi
     echo ""
 
@@ -2523,6 +2562,20 @@ restart_fcitx5() {
     ok "fcitx5 已重啟"
 }
 
+# Omarchy 使用 systemd user service（日誌在 journald），且 Wayland 下無輸入焦點時
+# fcitx5-remote -n 會回空字串；檢查當前 service 實例的 journal。
+_omarchy_service_journal() {
+    is_omarchy && [[ "$FCITX5_INSTALL_TYPE" == "native" ]] && \
+        systemctl --user is-active --quiet omarchy-fcitx5.service 2>/dev/null || return 1
+    local inv
+    inv=$(systemctl --user show -p InvocationID --value omarchy-fcitx5.service 2>/dev/null || true)
+    if [[ -n "$inv" ]]; then
+        journalctl --user _SYSTEMD_INVOCATION_ID="$inv" --no-pager 2>/dev/null
+    else
+        journalctl --user -u omarchy-fcitx5.service -n 100 --no-pager 2>/dev/null
+    fi
+}
+
 verify_array_loaded() {
     # 不在此處 pkill：避免把已寫好的 profile 用舊狀態蓋掉。
     # 若 fcitx5 未在跑則啟動；已在跑則只做切換與 log 檢查。
@@ -2535,7 +2588,7 @@ verify_array_loaded() {
         disown
         sleep 2
     else
-        # 已在跑：用 remote 觸發 OnDemand 載入；日誌可能不完整，輔以 fcitx5-remote -n
+        # 已在跑：用 remote 觸發 OnDemand 載入；日誌可能不完整，輔以 fcitx5-remote -n / journald
         : > /tmp/fcitx5-array-verify.log
     fi
     # array 是 OnDemand addon，必須切換到它才會觸發載入
@@ -2554,7 +2607,7 @@ verify_array_loaded() {
         return 0
     fi
 
-    # 後備：若 log 無「Loaded」（例如先前已載入、或未用 FCITX_LOG 啟動），用 remote 確認
+    # 後備 1：若 log 無「Loaded」（例如先前已載入、或未用 FCITX_LOG 啟動），用 remote 確認
     local cur
     if [[ "$FCITX5_INSTALL_TYPE" == "flatpak" ]]; then
         cur=$(flatpak run --command=fcitx5-remote org.fcitx.Fcitx5 -n 2>/dev/null || true)
@@ -2566,8 +2619,23 @@ verify_array_loaded() {
         return 0
     fi
 
+    # 後備 2：Omarchy user service（日誌在 journald，Wayland 無焦點時 remote -n 可能為空）
+    local journal=""
+    if journal=$(_omarchy_service_journal); then
+        if grep "Loaded addon array" <<< "$journal" > /dev/null 2>&1; then
+            ok "array addon 載入成功（omarchy-fcitx5.service）"
+            if grep "found array.db" <<< "$journal" > /dev/null 2>&1; then
+                ok "array.db 讀取正常"
+            fi
+            return 0
+        fi
+    fi
+
     local error
     error=$(grep -i "Failed.*array\|Could not load addon array\|undefined symbol" /tmp/fcitx5-array-verify.log 2>/dev/null || true)
+    if [[ -z "$error" && -n "$journal" ]]; then
+        error=$(grep -i "Failed.*array\|Could not load addon array\|undefined symbol" <<< "$journal" 2>/dev/null || true)
+    fi
     if [[ -n "$error" ]]; then
         err "$error"
     fi
@@ -2600,7 +2668,14 @@ verify_array_loaded_quiet() {
     else
         cur=$(fcitx5-remote -n 2>/dev/null || true)
     fi
-    [[ "$cur" == "array" ]]
+    if [[ "$cur" == "array" ]]; then
+        return 0
+    fi
+    local journal=""
+    if journal=$(_omarchy_service_journal) && grep "Loaded addon array" <<< "$journal" > /dev/null 2>&1; then
+        return 0
+    fi
+    return 1
 }
 
 # ── 主程式 ────────────────────────────────────────────────────────────────

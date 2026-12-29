@@ -181,11 +181,11 @@ fcitx5-remote -n
 
 ## 字根表更新
 
-`update-table` 指令會自動解析官方 `gontera/array30` 倉庫中最新的 `v2026` OpenVanilla 字根表後再下載：
+`update-table` 指令會自動解析官方 `gontera/array30` 倉庫中最新的 OpenVanilla 字根表後再下載（優先讀取上游現行固定檔名，並相容舊版帶日期／版本號檔名）：
 
-- **主字根表**: [gontera/array30](https://github.com/gontera/array30) `OpenVanilla/array30-OpenVanilla-big-v2026-*.cin`
-- **簡碼表**: 同上倉庫的 `OpenVanilla/array-shortcode-*.cin`
-- **詞組表**: 同上倉庫的 `array30_spec/array30-phrase-YYYYMMDD.txt`（腳本自動發現最新日期版，如 20260723）
+- **主字根表**: [gontera/array30](https://github.com/gontera/array30) `OpenVanilla/array30-OpenVanilla-big.cin`（相容 `array30-OpenVanilla-big-v2026-*.cin`）
+- **簡碼表**: 同上倉庫的 `OpenVanilla/array-shortcode.cin`（相容 `array-shortcode-*.cin`）
+- **詞組表**: 同上倉庫的 `array30_spec/array30-phrase.txt`（相容 `array30-phrase-YYYYMMDD.txt`）
 
 更新前會自動備份，更新後顯示筆數對照，異常時自動中止。若上游釋出新的 `v2026` 小版本，腳本會自動跟上，不需要再手改檔名。
 
